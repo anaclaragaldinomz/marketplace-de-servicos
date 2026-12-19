@@ -1,11 +1,15 @@
 // Marketplace de Serviços — a tela (cliente)
 // ------------------------------------------
 // JavaScript puro, sem biblioteca nenhuma: o navegador já sabe rodar.
-// A tela funciona de dois jeitos, com as mesmas regras:
-// 1. Com servidor (node server.js): conversa com o server.js pelos
+// A tela funciona de três jeitos, com as mesmas regras:
+// 1. Rede compartilhada (config.js preenchido): usa o supabase-db.js e
+//    os dados ficam no Postgres do Supabase — todo mundo que abre o
+//    site vê os mesmos prestadores, contratações e avaliações.
+// 2. Com servidor (node server.js): conversa com o server.js pelos
 //    endereços /api/... e os dados ficam em data/db.json.
-// 2. Sem servidor (GitHub Pages): usa o local-db.js e os dados ficam
-//    salvos no navegador de cada pessoa (localStorage), sem login.
+// 3. Sem servidor e sem Supabase (GitHub Pages sem config): usa o
+//    local-db.js e os dados ficam salvos no navegador de cada pessoa
+//    (localStorage), sem login.
 
 const CATEGORIES = [
   "Limpeza", "Eletricista", "Encanador", "Pintura", "Montagem de móveis",
@@ -69,22 +73,41 @@ function stars(rating) {
   return "★".repeat(rating) + "☆".repeat(5 - rating);
 }
 
-// ---------- Conversa com o servidor (ou modo local) ----------
+// ---------- Conversa com o banco (Supabase, servidor ou local) ----------
 
-// null = ainda não sabemos; true = modo local (localStorage);
-// false = modo servidor (server.js respondendo em /api/...).
-let localMode = null;
-let localApi = null;
+// null = ainda não sabemos; "supabase" = rede compartilhada;
+// "servidor" = server.js respondendo em /api/...;
+// "local" = localStorage, dados só neste navegador.
+let dataMode = null;
+let dataApi = null;
+
+function setFooterMode(text) {
+  const el = $("rodape-modo");
+  if (el) el.textContent = text;
+}
+
+function enableSupabaseMode() {
+  const config = window.MARKETPLACE_CONFIG;
+  dataApi = window.MarketplaceSupabase.createSupabaseApi({
+    url: config.SUPABASE_URL,
+    anonKey: config.SUPABASE_ANON_KEY,
+  });
+  dataMode = "supabase";
+  setFooterMode("Marketplace de Serviços — rede compartilhada: os dados ficam no banco na nuvem e são os mesmos para todo mundo.");
+}
 
 function enableLocalMode() {
   let storage = null;
   try { storage = window.localStorage; } catch { storage = null; }
-  localApi = window.MarketplaceLocal.createLocalApi(storage);
-  localMode = true;
+  dataApi = window.MarketplaceLocal.createLocalApi(storage);
+  dataMode = "local";
+  setFooterMode("Marketplace de Serviços — modo local: os dados ficam salvos só no seu navegador.");
 }
 
 async function api(path, options = {}) {
-  if (localMode) return localApi.request(path, options);
+  if (dataMode === "supabase" || dataMode === "local") {
+    return dataApi.request(path, options);
+  }
   // Caminho relativo (sem a barra inicial): funciona na raiz do
   // servidor local e também se o site estiver numa subpasta.
   const res = await fetch(path.replace(/^\//, ""), {
@@ -100,24 +123,33 @@ async function api(path, options = {}) {
 }
 
 async function load() {
-  if (localMode === null) {
-    // No GitHub Pages (e abrindo o arquivo direto) não há servidor:
-    // vai direto para o modo local, sem tentar a API.
-    const noServer =
-      location.protocol === "file:" || location.hostname.endsWith(".github.io");
-    if (noServer) {
-      enableLocalMode();
+  if (dataMode === null) {
+    // Rede compartilhada tem prioridade: config.js preenchido com a
+    // URL e a anon key do Supabase = todo mundo nos mesmos dados.
+    // Se o banco não responder, o erro aparece na tela (nada de cair
+    // calado para o modo local e dividir os dados em dois lugares).
+    if (window.MarketplaceSupabase?.isConfigured(window.MARKETPLACE_CONFIG)) {
+      enableSupabaseMode();
     } else {
-      try {
-        const data = await api("/api/marketplace");
-        localMode = false;
-        providers = data.providers;
-        bookings = data.bookings;
-        renderAll();
-        return;
-      } catch {
-        // Servidor não respondeu (ex.: site estático): modo local.
+      // No GitHub Pages (e abrindo o arquivo direto) não há servidor:
+      // vai direto para o modo local, sem tentar a API.
+      const noServer =
+        location.protocol === "file:" || location.hostname.endsWith(".github.io");
+      if (noServer) {
         enableLocalMode();
+      } else {
+        try {
+          const data = await api("/api/marketplace");
+          dataMode = "servidor";
+          setFooterMode("Marketplace de Serviços — rodando local com Node.js, dados em data/db.json.");
+          providers = data.providers;
+          bookings = data.bookings;
+          renderAll();
+          return;
+        } catch {
+          // Servidor não respondeu (ex.: site estático): modo local.
+          enableLocalMode();
+        }
       }
     }
   }
