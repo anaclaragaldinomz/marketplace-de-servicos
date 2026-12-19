@@ -73,10 +73,114 @@ reserva para demonstrar sem conta nenhuma.
   do site; quem protege o banco são as políticas de Row Level
   Security. **Nunca** coloque a `service_role` key no site: ela ignora
   o RLS e dá acesso total ao banco.
-- **Pagamento** não passa pelo site; é combinado direto com o
-  prestador, igual às outras versões.
+- **Pagamento pelo site** (Pix ou cartão, comissão de 10%): ver a
+  seção "Pagamentos" abaixo. Sem ligar o Mercado Pago, a contratação
+  é registrada igual e o site avisa que o pagamento ainda não foi
+  ligado — aí combina direto com o prestador, como antes.
 - No plano gratuito do Supabase, projeto parado por muito tempo pode
   ser pausado; é só reativar no painel.
+
+## Pagamentos: Pix ou cartão, comissão de 10%
+
+Ao contratar na rede compartilhada, o cliente **paga pelo site**,
+com **Pix ou cartão**, numa página segura do **Mercado Pago**
+(Checkout Pro). A **comissão da plataforma é de 10%**, já incluída
+no total que o cliente paga:
+
+> Serviço de **R$ 100,00** → cliente paga R$ 100,00 ·
+> **plataforma fica com R$ 10,00** (10%) · **prestador recebe
+> R$ 90,00** (antes da taxa do Mercado Pago).
+
+A divisão é calculada em centavos, com arredondamento para o
+centavo mais próximo (meio centavo para cima), e conferida em três
+lugares: na tela (`pagamentos.js`), na Edge Function e no próprio
+banco (`supabase/pagamentos.sql`, trigger + constraint).
+
+### Como o fluxo funciona
+
+```text
+Cliente contrata no site
+  -> tela chama a Edge Function criar-cobranca (booking_id)
+  -> função confere a contratação no banco, registra a cobrança em
+     payments (total, comissão 10%, valor do prestador) e cria a
+     preferência no Mercado Pago
+  -> cliente é redirecionado para a página de pagamento (Pix/cartão)
+  -> Mercado Pago avisa a Edge Function webhook-mercado-pago
+  -> webhook consulta o pagamento na API do Mercado Pago e atualiza
+     payments + bookings.payment_status (aguardando/pago/recusado…)
+  -> aba Contratações mostra o selo "Pago" (ou "Aguardando
+     pagamento", com botão para pagar de novo)
+```
+
+Nenhuma chave secreta fica no site: a tela só usa a anon key pública
+do Supabase. Quem fala com o Mercado Pago é a Edge Function, com o
+access token guardado como variável secreta no Supabase.
+
+### Ligar o pagamento (uma vez só)
+
+1. Rode [`supabase/pagamentos.sql`](supabase/pagamentos.sql) no
+   **SQL Editor** do Supabase (depois do `schema.sql`). Cria a tabela
+   `payments` e o selo `bookings.payment_status`. Pode rodar de novo
+   sem apagar dados.
+2. Crie sua conta no **Mercado Pago** e, no painel de
+   desenvolvedores, crie uma **aplicação** (ex.: "Marketplace de
+   Serviços"). Nela você pega o **access token**: primeiro o de
+   **teste** (começa com `TEST-`), para testar sem dinheiro de
+   verdade; depois o de **produção**, para valer.
+3. Instale a CLI do Supabase, faça login e ligue o projeto:
+   `supabase link --project-ref <ref-do-projeto>`.
+4. Guarde o token como segredo (nunca no GitHub):
+   `supabase secrets set MERCADO_PAGO_ACCESS_TOKEN=<access-token>`
+5. Publique as duas funções:
+   ```bash
+   supabase functions deploy criar-cobranca
+   supabase functions deploy webhook-mercado-pago --no-verify-jwt
+   ```
+   (o webhook vai sem verificação de JWT porque quem chama é o
+   Mercado Pago, não o navegador; a função confere o pagamento na
+   API com o token secreto, e a assinatura se você configurar o
+   segredo abaixo.)
+6. (Recomendado) No painel do Mercado Pago, em **Webhooks** da
+   aplicação, cadastre a URL
+   `https://<ref-do-projeto>.supabase.co/functions/v1/webhook-mercado-pago`
+   para eventos de **pagamentos**, copie o **segredo da assinatura**
+   e guarde: `supabase secrets set MERCADO_PAGO_WEBHOOK_SECRET=<segredo>`.
+7. Teste com o token de **teste**: contrate um prestador de exemplo
+   no site, pague com um cartão de teste do Mercado Pago e confira
+   o selo virar **Pago** na aba Contratações. Só depois troque o
+   segredo pelo token de **produção**.
+
+Variáveis das Edge Functions: `SUPABASE_URL` e
+`SUPABASE_SERVICE_ROLE_KEY` já vêm prontas no Supabase;
+`MERCADO_PAGO_ACCESS_TOKEN` é o segredo que você cria;
+`MERCADO_PAGO_WEBHOOK_SECRET` é opcional/recomendado;
+`MERCADO_PAGO_SANDBOX=true` faz a função devolver o link de teste;
+`SITE_URL` só se o site mudar de endereço.
+
+### Avisos honestos do pagamento
+
+- **Nesta fase o dinheiro cai na conta Mercado Pago da plataforma**
+  e o repasse ao prestador é **manual**, registrado em `payments`
+  (`provider_amount_cents` é quanto repassar). **Split automático**
+  (cada prestador recebendo direto na própria conta) exige que cada
+  prestador ligue uma conta de vendedor ao marketplace — é o próximo
+  passo, junto com o login.
+- O Mercado Pago cobra **taxa por venda** (varia com Pix/cartão e
+  prazo de recebimento); ela sai do valor recebido, além da comissão
+  de 10% da plataforma. Confira as taxas atuais na sua conta antes
+  de divulgar.
+- **Teste antes com credenciais de teste.** Token de produção move
+  dinheiro de verdade.
+- **Nunca** coloque o access token (nem a `service_role` key) no
+  site, no `config.js` ou no GitHub. Eles vivem só nas variáveis
+  secretas das Edge Functions.
+- Sem login, qualquer visitante vê valores/status de pagamento e
+  pode gerar cobrança para uma contratação — igual ao resto da rede
+  nesta fase. Login com contas separadas continua sendo o próximo
+  passo para produção.
+- Nos modos local/servidor (sem Supabase) não há pagamento online:
+  continua combinado direto com o prestador.
+
 
 ## Rodar local com Node (modo servidor)
 
@@ -128,8 +232,9 @@ excluídos na aba **Sou prestador**.
 ## Onde os dados ficam salvos
 
 - **Rede compartilhada (Supabase configurado no `config.js`):** no
-  Postgres do Supabase, tabelas `providers`, `bookings` e `reviews`.
-  É o mesmo dado para todo visitante, em qualquer aparelho.
+  Postgres do Supabase, tabelas `providers`, `bookings`, `reviews` e
+  `payments` (cobranças, comissão e status de pagamento). É o mesmo
+  dado para todo visitante, em qualquer aparelho.
 - **Site publicado sem Supabase (reserva):** no navegador de cada
   pessoa (`localStorage`, chave `marketplace-de-servicos-db-v1`). Na
   primeira visita entram os prestadores de exemplo; depois vale o que
@@ -157,6 +262,8 @@ Pense em três camadas, como três funcionários conversando:
      `server.js`, conversando com o Postgres do Supabase via REST.
    - `local-db.js` — o modo local de reserva: as mesmas regras,
      salvando no navegador (`localStorage`) em vez de num banco.
+   - `pagamentos.js` — divisão do dinheiro (comissão de 10%) e o
+     pedido de cobrança à Edge Function (sem chave secreta).
 2. **O servidor** — `server.js`
    Recebe os pedidos da tela ("cadastra esse prestador", "cria essa
    contratação"), valida os dados, calcula o total e manda salvar.
@@ -253,9 +360,13 @@ marketplace-de-servicos/
 ├── config.js        # URL + anon key do Supabase (placeholder = modo local)
 ├── supabase-db.js   # rede compartilhada (Supabase/Postgres via REST)
 ├── local-db.js      # modo local de reserva (localStorage)
+├── pagamentos.js    # comissão de 10% + pedir cobrança (Pix/cartão)
 ├── supabase/
 │   ├── schema.sql   # tabelas, regras, índices e RLS (rodar no SQL Editor)
-│   └── seed.sql     # 4 prestadores de exemplo (opcional)
+│   ├── pagamentos.sql # payments + selo de pagamento (rodar depois)
+│   ├── seed.sql     # 4 prestadores de exemplo (opcional)
+│   └── functions/   # Edge Functions (Deno): criar-cobranca e
+│                    # webhook-mercado-pago (token só em segredo)
 ├── .nojekyll        # diz ao GitHub Pages para entregar os arquivos como estão
 ├── server.js        # servidor Node + API + regras do sistema
 ├── public/          # cópia da tela que o servidor Node entrega
@@ -264,6 +375,7 @@ marketplace-de-servicos/
 │   ├── app.js
 │   ├── config.js
 │   ├── supabase-db.js
+│   ├── pagamentos.js
 │   └── local-db.js
 ├── seed.mjs         # exemplos fictícios no modo servidor (opcional)
 ├── test.mjs         # teste automático do fluxo completo (servidor)

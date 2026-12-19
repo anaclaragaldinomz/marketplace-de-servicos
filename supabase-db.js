@@ -113,6 +113,9 @@
       address: row.address ?? "",
       notes: row.notes ?? "",
       status: row.status,
+      // Selo de pagamento (supabase/pagamentos.sql). Banco antigo, sem
+      // a coluna, cai em "aguardando" e a tela mostra o botão Pagar.
+      paymentStatus: row.payment_status ?? "aguardando",
       createdAt: row.created_at,
     };
   }
@@ -186,11 +189,15 @@
     // Mesma montagem de resposta do server.js: nota média, total de
     // avaliações e serviços concluídos calculados na hora de listar.
     async function marketplace() {
-      const [providerRows, bookingRows, reviewRows] = await Promise.all([
-        rest("providers", { query: "select=*&order=available.desc,name.asc" }),
-        rest("bookings", { query: "select=*&order=id.desc" }),
-        rest("reviews", { query: "select=*&order=id.asc" }),
-      ]);
+      const [providerRows, bookingRows, reviewRows, paymentRows] =
+        await Promise.all([
+          rest("providers", { query: "select=*&order=available.desc,name.asc" }),
+          rest("bookings", { query: "select=*&order=id.desc" }),
+          rest("reviews", { query: "select=*&order=id.asc" }),
+          // payments pode ainda não existir (pagamentos.sql não rodado):
+          // nesse caso a tela funciona igual, só sem o selo detalhado.
+          rest("payments", { query: "select=*&order=id.desc" }).catch(() => []),
+        ]);
       const allProviders = (providerRows || []).map(providerFromRow);
       const allBookings = (bookingRows || []).map(bookingFromRow);
       const allReviews = (reviewRows || []).map(reviewFromRow);
@@ -219,10 +226,24 @@
           };
         });
 
+      // Cobrança mais recente de cada contratação (a divisão do
+      // dinheiro: total, comissão de 10%, valor do prestador).
+      const paymentByBooking = new Map();
+      for (const row of paymentRows || []) {
+        if (!paymentByBooking.has(row.booking_id)) {
+          paymentByBooking.set(row.booking_id, row);
+        }
+      }
+
       const bookings = allBookings.map((b) => {
         const review = reviewByBooking.get(b.id);
+        const payment = paymentByBooking.get(b.id);
         return {
           ...b,
+          paymentStatus: payment?.status ?? b.paymentStatus,
+          commissionCents: payment?.commission_cents ?? null,
+          providerAmountCents: payment?.provider_amount_cents ?? null,
+          paymentMethod: payment?.method ?? null,
           reviewRating: review?.rating ?? null,
           reviewComment: review?.comment ?? null,
         };

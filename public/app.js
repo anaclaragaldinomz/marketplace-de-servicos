@@ -305,8 +305,31 @@ function updateHireTotal() {
   const quantity = hiringProvider.priceUnit === "servico"
     ? 1
     : Math.max(1, Number($("c-quantidade").value) || 1);
+  const totalCents = hiringProvider.priceCents * quantity;
   $("c-total").textContent =
-    `${money(hiringProvider.priceCents * quantity)} (${money(hiringProvider.priceCents)} ${unitLabel(hiringProvider.priceUnit)}${quantity > 1 ? ` × ${quantity}` : ""})`;
+    `${money(totalCents)} (${money(hiringProvider.priceCents)} ${unitLabel(hiringProvider.priceUnit)}${quantity > 1 ? ` × ${quantity}` : ""})`;
+  // Divisão do dinheiro: a comissão de 10% da plataforma já está
+  // incluída no total que o cliente paga (pagamentos.js).
+  const split = window.MarketplacePagamentos.splitPayment(totalCents);
+  $("c-divisao").textContent = dataMode === "supabase"
+    ? `Você paga ${money(split.totalCents)} com Pix ou cartão. ` +
+      `Desse valor, ${money(split.providerAmountCents)} vão para o prestador ` +
+      `e ${money(split.commissionCents)} são a comissão de 10% da plataforma.`
+    : "Neste modo o pagamento é combinado direto com o prestador.";
+  $("btn-confirmar-contratar").textContent = dataMode === "supabase"
+    ? "Confirmar e pagar com Pix ou cartão"
+    : "Confirmar contratação";
+}
+
+// Pede a cobrança à Edge Function e manda o cliente para a página
+// segura de pagamento do Mercado Pago. Se o pagamento ainda não
+// estiver ligado, avisa em português sem desfazer a contratação.
+async function payBooking(bookingId) {
+  const checkout = await window.MarketplacePagamentos.createCheckout({
+    config: window.MARKETPLACE_CONFIG,
+    bookingId,
+  });
+  location.href = checkout.checkoutUrl;
 }
 
 function openHire(providerId) {
@@ -344,6 +367,23 @@ $("form-contratar").addEventListener("submit", async (event) => {
       },
     });
     $("dialogo-contratar").close();
+    if (dataMode === "supabase") {
+      // Rede compartilhada: já gera a cobrança e vai para o pagamento
+      // (Pix ou cartão). Se ainda não estiver ligado, a contratação
+      // fica registrada e dá para pagar depois, na aba Contratações.
+      try {
+        showNotice("Contratação registrada! Gerando a cobrança para você pagar com Pix ou cartão…");
+        await payBooking(result.id);
+        return; // o navegador está indo para a página de pagamento
+      } catch (payErr) {
+        await load();
+        showNotice(
+          `Contratação registrada! Total ${money(result.totalCents)}. ${payErr.message}`,
+          true,
+        );
+        return;
+      }
+    }
     await load();
     showNotice(`Contratação registrada! Total ${money(result.totalCents)}. Veja na aba Contratações.`);
   } catch (err) {
@@ -369,6 +409,17 @@ const NEXT_ACTIONS = {
 function bookingCard(b) {
   const actions = NEXT_ACTIONS[b.status].map(([status, label]) =>
     `<button class="secundario ${status === "cancelada" ? "perigo" : ""}" data-status="${b.id}:${status}">${label}</button>`).join("");
+  const pay = window.MarketplacePagamentos;
+  const split = pay.splitPayment(b.totalCents);
+  const paymentBadge = dataMode === "supabase"
+    ? ` <span class="status pagamento-${esc(b.paymentStatus || "aguardando")}">${esc(pay.paymentStatusLabel(b.paymentStatus))}</span>`
+    : "";
+  const paymentLine = dataMode === "supabase"
+    ? `<p class="meta">💳 ${money(split.providerAmountCents)} para o prestador · ${money(split.commissionCents)} de comissão da plataforma (10%, já incluída no total)${b.paymentMethod ? ` · pago no ${b.paymentMethod === "pix" ? "Pix" : "cartão"}` : ""}</p>`
+    : `<p class="meta">💳 Pagamento combinado direto com o prestador.</p>`;
+  const payButton = dataMode === "supabase" && pay.canPay(b)
+    ? `<button class="primario" data-pagar="${b.id}">Pagar com Pix ou cartão</button>`
+    : "";
   let review = "";
   if (b.reviewRating) {
     review = `<p><span class="estrelas">${stars(b.reviewRating)}</span> Sua avaliação${b.reviewComment ? ` — ${esc(b.reviewComment)}` : ""}</p>`;
@@ -388,7 +439,7 @@ function bookingCard(b) {
   }
   return `
   <article class="contratacao">
-    <h3>${esc(b.providerName)} <span class="status ${b.status}">${STATUS_LABEL[b.status]}</span></h3>
+    <h3>${esc(b.providerName)} <span class="status ${b.status}">${STATUS_LABEL[b.status]}</span>${paymentBadge}</h3>
     <p class="meta">${esc(b.specialty)} · ${esc(b.category)}</p>
     <p>📅 ${formatDate(b.serviceDate)}${b.serviceTime ? ` às ${esc(b.serviceTime)}` : ""}
        · Cliente: ${esc(b.clientName)}${b.clientPhone ? ` (${esc(b.clientPhone)})` : ""}</p>
@@ -396,7 +447,8 @@ function bookingCard(b) {
     ${b.notes ? `<p class="meta">📝 ${esc(b.notes)}</p>` : ""}
     <p class="preco">${money(b.totalCents)}
       <small>${money(b.unitPriceCents)} ${unitLabel(b.priceUnit)}${b.quantity > 1 ? ` × ${b.quantity}` : ""}</small></p>
-    ${actions ? `<div class="acoes">${actions}</div>` : ""}
+    ${paymentLine}
+    ${payButton || actions ? `<div class="acoes">${payButton}${actions}</div>` : ""}
     ${review}
   </article>`;
 }
@@ -413,6 +465,18 @@ function renderBookings() {
         await load();
         showNotice(`Contratação ${STATUS_LABEL[status].toLowerCase()}.`);
       } catch (err) { showNotice(err.message, true); }
+    }));
+
+  document.querySelectorAll("[data-pagar]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        showNotice("Gerando a cobrança para você pagar com Pix ou cartão…");
+        await payBooking(Number(btn.dataset.pagar));
+      } catch (err) {
+        btn.disabled = false;
+        showNotice(err.message, true);
+      }
     }));
 
   document.querySelectorAll("[data-avaliar]").forEach((form) =>
@@ -521,4 +585,17 @@ function renderMyProviders() {
 }
 
 // ---------- Começo ----------
-load().catch((err) => showNotice("Não consegui carregar os dados: " + err.message, true));
+// Voltou da página de pagamento do Mercado Pago? Avisa o resultado
+// (quem confirma de verdade é o webhook, que atualiza o banco).
+const paymentReturn = new URLSearchParams(location.search).get("pagamento");
+load()
+  .then(() => {
+    if (paymentReturn === "aprovado") {
+      showNotice("Pagamento aprovado! Sua contratação está paga — veja na aba Contratações.");
+    } else if (paymentReturn === "recusado") {
+      showNotice("O pagamento não foi aprovado. Você pode tentar de novo na aba Contratações.", true);
+    } else if (paymentReturn === "aguardando") {
+      showNotice("Pagamento aguardando confirmação (Pix pode levar alguns instantes). Veja na aba Contratações.");
+    }
+  })
+  .catch((err) => showNotice("Não consegui carregar os dados: " + err.message, true));

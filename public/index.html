@@ -102,9 +102,9 @@
         <label>Endereço<input id="c-endereco" maxlength="200" placeholder="Rua, número, bairro" /></label>
         <label>Observações<textarea id="c-obs" maxlength="500" rows="2"></textarea></label>
         <p class="total">Total: <strong id="c-total"></strong></p>
-        <p class="nota">O pagamento é combinado direto com o prestador — não passa pelo site.</p>
+        <p class="nota" id="c-divisao"></p>
         <div class="acoes">
-          <button type="submit" class="primario">Confirmar contratação</button>
+          <button type="submit" class="primario" id="btn-confirmar-contratar">Confirmar contratação</button>
           <button type="button" id="btn-fechar-contratar">Voltar</button>
         </div>
       </form>
@@ -113,6 +113,7 @@
     <footer><p id="rodape-modo">Marketplace de Serviços — carregando…</p></footer>
     <script src="config.js"></script>
     <script src="supabase-db.js"></script>
+    <script src="pagamentos.js"></script>
     <script src="local-db.js"></script>
     <script src="app.js"></script>
   </body>

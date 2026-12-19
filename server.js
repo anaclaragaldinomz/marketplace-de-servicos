@@ -124,6 +124,8 @@ function marketplace() {
     const review = reviewByBooking.get(b.id);
     return {
       ...b,
+      // Sem pagamento online neste modo: combinado direto.
+      paymentStatus: "sem_pagamento",
       reviewRating: review?.rating ?? null,
       reviewComment: review?.comment ?? null,
     };

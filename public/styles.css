@@ -80,6 +80,10 @@ dialog .formulario { border: 0; }
 .status.confirmada { background: #e3edfd; color: #1d4ed8; }
 .status.concluida { background: #e7f4f0; color: var(--verde); }
 .status.cancelada { background: #eee; color: var(--cinza); }
+.status.pagamento-aprovado { background: #e7f4f0; color: var(--verde); }
+.status.pagamento-aguardando { background: #fdf3e3; color: var(--amarelo); }
+.status.pagamento-recusado, .status.pagamento-cancelado { background: #fdecea; color: var(--destaque-forte); }
+.status.pagamento-reembolsado { background: #eee; color: var(--cinza); }
 .form-avaliar { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
 .form-avaliar select, .form-avaliar input { padding: 9px 12px; border: 1px solid var(--borda);
   border-radius: 12px; font-size: 15px; }
