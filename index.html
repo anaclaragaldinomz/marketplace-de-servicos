@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Marketplace de Serviços</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topo">
+      <h1>🛠️ Marketplace de Serviços</h1>
+      <p>Encontre prestadores por categoria, especialidade e região — e contrate quem você quiser.</p>
+      <nav class="abas" aria-label="Seções">
+        <button data-tab="explorar" class="aba ativa">Explorar</button>
+        <button data-tab="contratacoes" class="aba">Contratações <span id="badge-contratacoes" class="badge" hidden></span></button>
+        <button data-tab="prestador" class="aba">Sou prestador</button>
+      </nav>
+    </header>
+
+    <main>
+      <p id="aviso" class="aviso" role="status" hidden></p>
+
+      <!-- ===== Explorar ===== -->
+      <section id="tab-explorar">
+        <div class="filtros">
+          <input id="busca" type="search" placeholder="Buscar por nome, especialidade, cidade…" aria-label="Buscar" />
+          <select id="regiao" aria-label="Filtrar por região"><option value="">Todas as regiões</option></select>
+          <input id="preco-max" type="number" min="0" step="1" placeholder="Preço máx. (R$)" aria-label="Preço máximo em reais" />
+          <select id="ordenar" aria-label="Ordenar">
+            <option value="relevancia">Ordenar: relevância</option>
+            <option value="preco-menor">Menor preço</option>
+            <option value="preco-maior">Maior preço</option>
+            <option value="nota">Melhor avaliação</option>
+          </select>
+          <label class="check"><input id="so-disponiveis" type="checkbox" /> Só disponíveis</label>
+        </div>
+        <div id="categorias" class="chips" role="group" aria-label="Filtrar por categoria"></div>
+        <h2 id="titulo-lista">Prestadores</h2>
+        <div id="lista-prestadores" class="grade"></div>
+        <p id="lista-vazia" class="vazio" hidden></p>
+      </section>
+
+      <!-- ===== Contratações ===== -->
+      <section id="tab-contratacoes" hidden>
+        <h2>Minhas contratações</h2>
+        <div id="lista-contratacoes"></div>
+        <p id="contratacoes-vazias" class="vazio" hidden>
+          Nenhuma contratação ainda. Vá em <strong>Explorar</strong>, escolha um prestador e clique em Contratar.
+        </p>
+      </section>
+
+      <!-- ===== Sou prestador ===== -->
+      <section id="tab-prestador" hidden>
+        <h2 id="titulo-form-prestador">Cadastrar prestador</h2>
+        <form id="form-prestador" class="formulario">
+          <input type="hidden" id="p-id" />
+          <label>Nome *<input id="p-nome" required maxlength="80" placeholder="Ex.: Maria Silva" /></label>
+          <label>Categoria *<select id="p-categoria" required></select></label>
+          <label>Especialidade *<input id="p-especialidade" required maxlength="80" placeholder="Ex.: Faxina residencial" /></label>
+          <label>Descrição<textarea id="p-descricao" maxlength="500" rows="3" placeholder="Conte um pouco do seu trabalho…"></textarea></label>
+          <div class="linha">
+            <label>Preço (R$) *<input id="p-preco" required inputmode="decimal" placeholder="Ex.: 80,00" /></label>
+            <label>Cobrado
+              <select id="p-unidade">
+                <option value="hora">por hora</option>
+                <option value="diaria">por diária</option>
+                <option value="servico">por serviço</option>
+              </select>
+            </label>
+          </div>
+          <div class="linha">
+            <label>Cidade *<input id="p-cidade" required maxlength="60" /></label>
+            <label>Bairro<input id="p-bairro" maxlength="60" /></label>
+            <label>UF<input id="p-uf" maxlength="2" placeholder="SP" /></label>
+          </div>
+          <label>Telefone / WhatsApp<input id="p-telefone" maxlength="30" placeholder="(11) 99999-9999" /></label>
+          <label class="check"><input id="p-disponivel" type="checkbox" checked /> Disponível para contratação</label>
+          <div class="acoes">
+            <button type="submit" class="primario" id="btn-salvar-prestador">Cadastrar</button>
+            <button type="button" id="btn-cancelar-edicao" hidden>Cancelar edição</button>
+          </div>
+        </form>
+
+        <h2>Prestadores cadastrados</h2>
+        <div id="lista-meus-prestadores"></div>
+        <p id="meus-vazios" class="vazio" hidden>Nenhum prestador cadastrado ainda. Use o formulário acima.</p>
+      </section>
+    </main>
+
+    <!-- ===== Contratar (janela) ===== -->
+    <dialog id="dialogo-contratar">
+      <form id="form-contratar" class="formulario">
+        <h2 id="contratar-titulo">Contratar</h2>
+        <p id="contratar-resumo" class="resumo"></p>
+        <label>Seu nome *<input id="c-nome" required maxlength="80" /></label>
+        <label>Seu telefone<input id="c-telefone" maxlength="30" placeholder="(11) 99999-9999" /></label>
+        <div class="linha">
+          <label>Data *<input id="c-data" type="date" required /></label>
+          <label>Horário<input id="c-hora" type="time" /></label>
+          <label id="c-quantidade-wrap">Quantidade<input id="c-quantidade" type="number" min="1" max="100" value="1" /></label>
+        </div>
+        <label>Endereço<input id="c-endereco" maxlength="200" placeholder="Rua, número, bairro" /></label>
+        <label>Observações<textarea id="c-obs" maxlength="500" rows="2"></textarea></label>
+        <p class="total">Total: <strong id="c-total"></strong></p>
+        <p class="nota">O pagamento é combinado direto com o prestador — não passa pelo site.</p>
+        <div class="acoes">
+          <button type="submit" class="primario">Confirmar contratação</button>
+          <button type="button" id="btn-fechar-contratar">Voltar</button>
+        </div>
+      </form>
+    </dialog>
+
+    <footer><p>Marketplace de Serviços — site publicado no GitHub Pages (dados salvos no seu navegador) ou rodando local com Node.js, sem dependências.</p></footer>
+    <script src="local-db.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
