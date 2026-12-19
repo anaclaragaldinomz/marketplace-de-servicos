@@ -20,6 +20,6 @@
 // (raiz e public/ são cópias iguais, como o resto da tela).
 
 window.MARKETPLACE_CONFIG = {
-  SUPABASE_URL: "COLE_AQUI_A_PROJECT_URL_DO_SUPABASE",
-  SUPABASE_ANON_KEY: "COLE_AQUI_A_ANON_PUBLIC_KEY_DO_SUPABASE",
+  SUPABASE_URL: "https://qaolpqxfqglwmustazhu.supabase.co",
+  SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFhb2xwcXhmcWdsd211c3Rhemh1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NjQ2NjcsImV4cCI6MjExMzI0MDY2N30.ZXpXzJlnJhTrEKU-P6meCGALZ-P_ZRJMPCmAya0bj9g",
 };
